@@ -82,32 +82,51 @@ jobs:
           submodules: recursive
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
-      - name: Download libogg, libvorbis, and libtheora for easier includes
+      - name: Prepare Android dependencies
+        shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.7.zip" -OutFile "libvorbis.zip"
-          Expand-Archive -Path libvorbis.zip -DestinationPath ./dependencies/android/
-          Rename-Item ./dependencies/android/libvorbis-1.3.7 libvorbis
-          Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.5.zip" -OutFile "libogg.zip"
-          Expand-Archive -Path libogg.zip -DestinationPath ./dependencies/android/app/jni/src/dependencies/android/
-          Rename-Item ./dependencies/android/app/jni/src/dependencies/android/libogg-1.3.5 libogg
-          Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.7.zip" -OutFile "libvorbis.zip"
-          Expand-Archive -Path libvorbis.zip -DestinationPath ./dependencies/android/app/jni/src/dependencies/android/
-          Rename-Item ./dependencies/android/app/jni/src/dependencies/android/libvorbis-1.3.7 libvorbis
-      - name: Download GLEW
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/nigels-com/glew/releases/download/glew-2.2.0/glew-2.2.0-win32.zip" -OutFile "GLEW.zip"
-          Expand-Archive -Path GLEW.zip -DestinationPath ./dependencies/android/
-          Rename-Item ./dependencies/android/glew-2.2.0 glew
-      - name: Download SDL2
-        run: |
+          $ErrorActionPreference = "Stop"
+
+          New-Item -ItemType Directory -Force -Path "./dependencies/android" | Out-Null
+          New-Item -ItemType Directory -Force -Path "./android/app/jni" | Out-Null
+
+          # SDL2 is added as a CMake subdirectory beside the jni/src link.
           Invoke-WebRequest -Uri "https://libsdl.org/release/SDL2-2.28.3.zip" -OutFile "SDL2.zip"
-          Expand-Archive -Path SDL2.zip -DestinationPath ./android/app/jni/
-          Rename-Item ./android/app/jni/SDL2-2.28.3 SDL
-      - name: Move & Copy stuff
-        run: |
-          Copy-Item -Path ./dependencies/android/app/jni/src/dependencies/android\* -Destination ./dependencies/
-          Copy-Item -Path ./dependencies/android/app/jni/src/dependencies/android/libogg/ -Destination ./dependencies/android/ -recurse
-          Copy-Item -Path ./dependencies/android/config_types.h -Destination ./dependencies/android/libogg/include/ogg/
+          Expand-Archive -Path "SDL2.zip" -DestinationPath "./android/app/jni" -Force
+          if (Test-Path "./android/app/jni/SDL") {
+            Remove-Item "./android/app/jni/SDL" -Recurse -Force
+          }
+          Rename-Item "./android/app/jni/SDL2-2.28.3" "SDL"
+
+          # libogg and libvorbis are compiled by the Android CMake target.
+          Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.5.zip" -OutFile "libogg.zip"
+          Expand-Archive -Path "libogg.zip" -DestinationPath "./dependencies/android" -Force
+          if (Test-Path "./dependencies/android/libogg") {
+            Remove-Item "./dependencies/android/libogg" -Recurse -Force
+          }
+          Rename-Item "./dependencies/android/libogg-1.3.5" "libogg"
+
+          Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/vorbis/libvorbis-1.3.7.zip" -OutFile "libvorbis.zip"
+          Expand-Archive -Path "libvorbis.zip" -DestinationPath "./dependencies/android" -Force
+          if (Test-Path "./dependencies/android/libvorbis") {
+            Remove-Item "./dependencies/android/libvorbis" -Recurse -Force
+          }
+          Rename-Item "./dependencies/android/libvorbis-1.3.7" "libvorbis"
+
+          Copy-Item "./dependencies/android/config_types.h" "./dependencies/android/libogg/include/ogg/config_types.h" -Force
+
+          # Fail early with a useful message if an expected dependency is missing.
+          $required = @(
+            "./android/app/jni/SDL/CMakeLists.txt",
+            "./dependencies/android/libogg/src/bitwise.c",
+            "./dependencies/android/libvorbis/lib/vorbisfile.c",
+            "./android/app/jni/src/CMakeLists.txt"
+          )
+          foreach ($path in $required) {
+            if (-not (Test-Path $path)) {
+              throw "Required Android build file is missing: $path"
+            }
+          }
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
