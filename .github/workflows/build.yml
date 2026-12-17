@@ -1,4 +1,5 @@
 name: Build RSDKv4
+# Trigger Android build through repository update
 
 on:
   workflow_dispatch:
