@@ -90,13 +90,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path "./dependencies/android" | Out-Null
           New-Item -ItemType Directory -Force -Path "./android/app/jni" | Out-Null
 
-          # SDL2 is added as a CMake subdirectory beside the jni/src link.
+          # Follow dependencies/android/README.md: keep SDL2 in dependencies/android/SDL
+          # and expose it to CMake through the android/app/jni/SDL junction.
           Invoke-WebRequest -Uri "https://libsdl.org/release/SDL2-2.28.3.zip" -OutFile "SDL2.zip"
-          Expand-Archive -Path "SDL2.zip" -DestinationPath "./android/app/jni" -Force
+          Expand-Archive -Path "SDL2.zip" -DestinationPath "./dependencies/android" -Force
+          if (Test-Path "./dependencies/android/SDL") {
+            Remove-Item "./dependencies/android/SDL" -Recurse -Force
+          }
+          Rename-Item "./dependencies/android/SDL2-2.28.3" "SDL"
           if (Test-Path "./android/app/jni/SDL") {
             Remove-Item "./android/app/jni/SDL" -Recurse -Force
           }
-          Rename-Item "./android/app/jni/SDL2-2.28.3" "SDL"
+          $sdlPath = (Resolve-Path "./dependencies/android/SDL").Path
+          New-Item -ItemType Junction -Path "./android/app/jni/SDL" -Target $sdlPath | Out-Null
 
           # libogg and libvorbis are compiled by the Android CMake target.
           Invoke-WebRequest -Uri "https://ftp.osuosl.org/pub/xiph/releases/ogg/libogg-1.3.5.zip" -OutFile "libogg.zip"
@@ -132,6 +138,18 @@ jobs:
         with:
           distribution: "zulu"
           java-version: 11
+      - name: Set up Android SDK and required NDK
+        uses: android-actions/setup-android@v3
+      - name: Install required NDK
+        run: sdkmanager --install "ndk;22.1.7171670"
+      - name: Verify Android toolchain versions
+        shell: pwsh
+        run: |
+          java -version
+          sdkmanager --list_installed | Select-String "ndk;22.1.7171670"
+          if (-not (Test-Path "$env:ANDROID_HOME/ndk/22.1.7171670")) {
+            throw "Required NDK 22.1.7171670 was not installed."
+          }
       - name: Build RSDKv4 Android
         working-directory: ./android
         run: |
